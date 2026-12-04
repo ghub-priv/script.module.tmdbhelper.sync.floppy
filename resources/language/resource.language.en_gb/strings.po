@@ -36,7 +36,7 @@ msgid "Test connection"
 msgstr ""
 
 msgctxt "#32008"
-msgid "Check the saved server URL, API token and watchlist, progress, lists and sync read access. Write permissions are not tested."
+msgid "Check the saved server URL, credentials and watchlist, progress, lists and sync read access. Write permissions are not tested."
 msgstr ""
 
 msgctxt "#32009"
@@ -57,4 +57,88 @@ msgstr ""
 
 msgctxt "#32013"
 msgid "Floppy returned an invalid response for the {0} check."
+msgstr ""
+
+msgctxt "#32014"
+msgid "Authentication method"
+msgstr ""
+
+msgctxt "#32015"
+msgid "OAuth device authorisation is recommended. Existing API tokens remain supported."
+msgstr ""
+
+msgctxt "#32016"
+msgid "Manual API token"
+msgstr ""
+
+msgctxt "#32017"
+msgid "OAuth device authorisation"
+msgstr ""
+
+msgctxt "#32018"
+msgid "Authorise with Floppy"
+msgstr ""
+
+msgctxt "#32019"
+msgid "Approve a short device code in a browser to connect to your Floppy account."
+msgstr ""
+
+msgctxt "#32020"
+msgid "Disconnect OAuth account"
+msgstr ""
+
+msgctxt "#32021"
+msgid "Revoke the OAuth token family and remove saved credentials from Kodi."
+msgstr ""
+
+msgctxt "#32022"
+msgid "Authorise with Floppy first, or select manual API token authentication."
+msgstr ""
+
+msgctxt "#32023"
+msgid "Disconnect the existing OAuth account before authorising again."
+msgstr ""
+
+msgctxt "#32024"
+msgid "This server uses HTTP. Credentials will travel unencrypted. Continue only on a trusted network?"
+msgstr ""
+
+msgctxt "#32025"
+msgid "The Floppy server URL changed during authorisation. Please try again."
+msgstr ""
+
+msgctxt "#32026"
+msgid "Floppy account authorised. OAuth authentication is now selected."
+msgstr ""
+
+msgctxt "#32027"
+msgid "Floppy returned an unexpected verification URL. Check your server and reverse proxy configuration."
+msgstr ""
+
+msgctxt "#32028"
+msgid "Open {0} in a browser and enter code {1}. Waiting for approval..."
+msgstr ""
+
+msgctxt "#32029"
+msgid "Floppy device code expired. Please try again."
+msgstr ""
+
+msgctxt "#32030"
+msgid "Floppy authorisation was denied."
+msgstr ""
+
+msgctxt "#32031"
+msgid "Unable to lock Floppy OAuth credentials. Please try again."
+msgstr ""
+
+msgctxt "#32032"
+msgid "Disconnect this OAuth account and revoke its access?"
+msgstr ""
+
+msgctxt "#32033"
+msgid "Server revocation could not be confirmed. Remove local credentials anyway? You can revoke the application in Floppy settings."
+msgstr ""
+
+msgctxt "#32034"
+msgid "OAuth credentials removed. Authorise again or explicitly select manual API token authentication."
 msgstr ""

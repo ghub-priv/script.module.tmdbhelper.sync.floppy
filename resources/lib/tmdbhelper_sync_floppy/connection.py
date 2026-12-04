@@ -21,6 +21,10 @@ class FloppyConnectionTest:
     def check_settings(self):
         if not self.settings.server_url:
             raise FloppyError(self.get_localized(32009))
+        if self.settings.use_oauth:
+            if self.settings.oauth_credentials is None:
+                raise FloppyError(self.get_localized(32022))
+            return
         if not self.settings.api_token:
             raise FloppyError(self.get_localized(32010))
 

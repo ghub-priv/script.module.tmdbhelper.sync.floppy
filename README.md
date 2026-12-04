@@ -9,9 +9,12 @@ another provider addon. Connection-gated setup uses TMDbHelper's optional
 
 1. Install `script.module.tmdbhelper.sync.floppy-0.1.0.zip` through Kodi's
    **Install from zip file** option and enable the addon.
-2. Open this addon's settings and enter your Floppy server URL and API token
-   from **Settings > Integrations** in Floppy. Include a reverse proxy path
-   when applicable. A trailing `/api/v1` is accepted and normalized.
+2. Open this addon's settings and enter your Floppy server URL. Include a
+   reverse proxy path when applicable. A trailing `/api/v1` is accepted and
+   normalized. Select **Authorise with Floppy**, open the displayed URL in a
+   browser and approve the short code. OAuth requires a server supporting
+   Floppy's device authorisation endpoints. Alternatively, select **Manual API
+   token** and enter a token from **Settings > Integrations** in Floppy.
 3. Run **TMDbHelper Sync - Floppy** from Program add-ons to select its sync
    features, or select Floppy in TMDbHelper's provider settings.
 4. Browse the **Floppy** folder in TMDbHelper for user lists, watchlists,
@@ -23,6 +26,13 @@ contract 2 (`/api/v1/sync/bootstrap`, `sync/snapshot`, `sync/changes`). Older
 servers without those endpoints cannot supply canonical watched sync. Floppy
 may initially return `sync_initializing` while its background repair completes;
 the provider leaves cached state intact and retries on the next sync.
+
+OAuth requests the same scopes listed below and refreshes access tokens
+without further interaction. Tokens are stored in the addon's profile, not
+in the displayed API token setting. Use HTTPS to protect credentials in
+transit. **Disconnect OAuth account** revokes the grant and removes the local
+credentials; if an interrupted refresh cannot be recovered safely, disconnect
+and authorise again. Manual API token settings remain unchanged.
 
 A legacy account API token works. For a scoped integration token, enable
 `watchlist:read`, `watchlist:write`, `progress:read`, `progress:write`,

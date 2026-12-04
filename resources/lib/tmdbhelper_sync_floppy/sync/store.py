@@ -14,10 +14,10 @@ class FloppySyncStore:
 
     legacy_filename = 'watched.db'
 
-    def __init__(self, profile, server_url, api_token):
+    def __init__(self, profile, server_url, credential_identity):
         self.profile = profile
         self.path = join(profile, 'sync.db')
-        self.account_key = sha256(dumps([server_url, api_token]).encode('utf-8')).hexdigest()
+        self.account_key = sha256(dumps([server_url, credential_identity]).encode('utf-8')).hexdigest()
         try:
             makedirs(profile, exist_ok=True)
             with closing(connect(self.path)) as connection, connection:

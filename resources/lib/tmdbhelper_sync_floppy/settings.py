@@ -1,6 +1,7 @@
 from urllib.parse import urlsplit, urlunsplit
 from xbmcaddon import Addon
 from xbmcvfs import translatePath
+from tmdbhelper_sync_floppy.oauth import FloppyOAuthCredentials, FloppyOAuthStore, FloppyOAuthError
 
 
 class FloppySettings:
@@ -33,12 +34,31 @@ class FloppySettings:
         return self.addon.getSetting('api_token').strip()
 
     @property
+    def use_oauth(self):
+        return self.addon.getSetting('auth_method') == '1'
+
+    @property
+    def oauth_store(self):
+        return FloppyOAuthStore(self.profile)
+
+    @property
+    def oauth_credentials(self):
+        record = self.oauth_store.load()
+        if record is None or record['server_url'] != self.server_url:
+            return None
+        return FloppyOAuthCredentials(self.oauth_store, self.server_url, record['grant_id'])
+
+    @property
     def is_configured(self):
         # TMDbHelper calls is_authorized() without guarding it, so an invalid URL
         # must read as "not configured" rather than raise into its menus.
         try:
-            return bool(self.server_url and self.api_token)
-        except ValueError as exc:
+            if not self.server_url:
+                return False
+            if self.use_oauth:
+                return self.oauth_credentials is not None
+            return bool(self.api_token)
+        except (ValueError, FloppyOAuthError) as exc:
             from xbmc import log, LOGWARNING
             log(f'TMDbHelper Floppy: {exc}', LOGWARNING)
             return False

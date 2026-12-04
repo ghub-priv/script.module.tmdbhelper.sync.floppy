@@ -4,6 +4,7 @@ from requests import Session, RequestException
 from jurialmunkey.ftools import cached_property
 from tmdbhelper.lib.addon.logger import kodi_log
 from tmdbhelper_sync_floppy.pagination import FloppyPagination
+from tmdbhelper_sync_floppy.oauth import FloppyOAuthError
 from tmdbhelper_sync_floppy.response import FloppyError, FloppyResponse, SUCCESS_CODES
 from tmdbhelper_sync_floppy.sync.store import FloppySyncStore
 
@@ -11,10 +12,11 @@ from tmdbhelper_sync_floppy.sync.store import FloppySyncStore
 class FloppyAPI:
     timeout = 30
 
-    def __init__(self, server_url, api_token, profile):
+    def __init__(self, server_url, api_token, profile, oauth=None):
         self.server_url = server_url
         self.api_token = api_token
         self.profile = profile
+        self.oauth = oauth
         self.snapshots = {}
         self.mutation_count = 0
 
@@ -23,7 +25,8 @@ class FloppyAPI:
         return self.get_sync_store()
 
     def get_sync_store(self):
-        return FloppySyncStore(self.profile, self.server_url, self.api_token)
+        identity = self.oauth.identity if self.oauth is not None else self.api_token
+        return FloppySyncStore(self.profile, self.server_url, identity)
 
     @property
     def api_root(self):
@@ -35,21 +38,35 @@ class FloppyAPI:
 
     def get_session(self):
         session = Session()
-        session.headers.update({
-            'Authorization': f'Bearer {self.api_token}',
-            'Accept': 'application/json',
-        })
+        session.headers.update({'Accept': 'application/json'})
+        if self.oauth is None:
+            session.headers.update({'Authorization': f'Bearer {self.api_token}'})
         return session
 
     def request(self, path, method='GET', data=None, params=None):
         url = f'{self.api_root}{path.strip("/")}/'
         return self.send(url, path, method, data, params)
 
+    def send_authenticated(self, method, url, data, params):
+        kwargs = dict(json=data, params=params, timeout=self.timeout, allow_redirects=False)
+        if self.oauth is None:
+            return self.session.request(method, url, **kwargs)
+        token = self.oauth.get_access_token()
+        response = self.session.request(
+            method, url, headers={'Authorization': f'Bearer {token}'}, **kwargs)
+        if response.status_code != 401:
+            return response
+        # An explicit authentication rejection may race another interpreter's refresh.
+        # Retry once only; never replay a transport failure or a successful write.
+        token = self.oauth.get_access_token(rejected=token)
+        return self.session.request(
+            method, url, headers={'Authorization': f'Bearer {token}'}, **kwargs)
+
     def send(self, url, path, method='GET', data=None, params=None):
         try:
-            response = self.session.request(
-                method, url, json=data, params=params, timeout=self.timeout,
-                allow_redirects=False)
+            response = self.send_authenticated(method, url, data, params)
+        except FloppyOAuthError as exc:
+            return FloppyResponse(exc.status_code, {'detail': str(exc)})
         except RequestException as exc:
             # Exception messages can contain URLs or credentials. Log only the type.
             kodi_log(f'Floppy: {method} {path}: {type(exc).__name__}', 1)
