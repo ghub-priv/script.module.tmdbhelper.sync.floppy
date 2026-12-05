@@ -18,7 +18,7 @@ class FloppySnapshot:
         return self.api.get_media(media_type or self.media_type, status=status, compact=True)
 
     def get_media(self, entries):
-        return [item for item in map(FloppyMedia, entries) if item.is_supported]
+        return (item for item in map(FloppyMedia, entries) if item.is_supported)
 
     @cached_property
     def metadata(self):
@@ -81,7 +81,8 @@ class FloppyWatchedSnapshot(FloppySnapshot):
     def get_watched_episode_keys(self, tmdb_id=None):
         """(tmdb_id, season, episode) of watched episodes, without metadata lookups."""
         return {
-            (item.tmdb_id, item.record['season_number'], item.record['episode_number'])
+            (item.tmdb_id, item.item.get('season_number'),
+             item.item.get('episode_number'))
             for item in self.get_media(self.get_states())
             if item.item_type == 'episode' and item.entry['watched']
             and (tmdb_id is None or item.tmdb_id == tmdb_id)
@@ -111,8 +112,8 @@ class FloppyWatchedSnapshot(FloppySnapshot):
         record = self.get_item_metadata(item)
         record.update({
             'item_type': item.item_type,
-            'season_number': item.record['season_number'],
-            'episode_number': item.record['episode_number'],
+            'season_number': item.item.get('season_number'),
+            'episode_number': item.item.get('episode_number'),
             'plays': item.entry['play_count'],
             'last_watched_at': utc_timestamp(item.entry['watched_at']),
         })
@@ -135,8 +136,8 @@ class FloppyWatchedSnapshot(FloppySnapshot):
         elif complete:
             aired = len(records)
         else:
-            # Season detail returns the released count as max_progress.
-            aired = self.api.get_details('tv', key[0], key[1]).get('max_progress')
+            # Preserve the provider's season-detail count (not necessarily aired).
+            aired = self.api.get_season_max_progress(key[0], key[1])
         return dict(
             records[0], item_type=item_type, season_number=key[1], episode_number=None,
             plays=min(item['plays'] for item in records) if aired and len(records) >= aired else 0,
@@ -248,6 +249,8 @@ class FloppyAllNextEpisodesSnapshot(FloppyNextEpisodesSnapshot):
             dict(record, upnext_episode_id=(
                 f'tv.{record["tmdb_id"]}.{record["season_number"]}.{record["episode_number"]}'))
             for show in shows
-            for record in FloppyEpisodes(self.api, show.tmdb_id, skip_hidden=True).get_records()
+            for record in FloppyEpisodes(
+                self.api, show.tmdb_id, skip_hidden=True, compact=True,
+            ).iter_records()
             if (record['tmdb_id'], record['season_number'], record['episode_number']) not in watched_ids
         ]

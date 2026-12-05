@@ -61,7 +61,7 @@ class FloppyMonitorLists(MonitorListsSupplier):
             return None
         try:
             if list_slug in ('watchlist/movie', 'watchlist/tv'):
-                entries = self.provider.api.get_media(list_slug.split('/')[1], status=0)
+                entries = self.provider.api.get_media(list_slug.split('/')[1], status=0, compact=True)
             else:
                 entries = self.provider.api.get_list_items(list_slug)
             return [

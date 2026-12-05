@@ -182,7 +182,7 @@ class FloppySyncState:
         self.api = api
 
     def get_cached_checkpoint(self):
-        return self.api.get_cached_snapshot('sync_state', self.get_checkpoint)
+        return self.api.get_sync_checkpoint(self.get_checkpoint)
 
     def get_items(self, resource):
         return list(self.get_cached_checkpoint()['items'][resource].values())

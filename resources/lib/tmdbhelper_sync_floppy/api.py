@@ -114,6 +114,10 @@ class FloppyAPI:
             return compact_snapshots.get(self.compact_account, key, getter)
         return self.get_cached_snapshot(key, getter)
 
+    def get_sync_checkpoint(self, getter):
+        return compact_snapshots.get(
+            self.compact_account, 'sync_state', getter)
+
     def get_cached_snapshot(self, key, getter):
         try:
             timestamp, items = self.snapshots[key]
@@ -143,6 +147,12 @@ class FloppyAPI:
 
     def get_details(self, media_type, tmdb_id, season=None, episode=None):
         return self.read(self.media_path(media_type, tmdb_id, season, episode))
+
+    def get_season_max_progress(self, tmdb_id, season):
+        """Read the existing season-detail count without UI metadata."""
+        return self.read(
+            self.media_path('tv', tmdb_id, season),
+            params={'representation': 'sync'}).get('max_progress')
 
     def get_lists(self):
         return self.get_items('lists')
