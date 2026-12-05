@@ -32,6 +32,14 @@ class FloppyPagination:
                 raise FloppyError('Floppy returned an invalid pagination position')
             if len(entries) != min(limit, max(total - offset, 0)):
                 raise FloppyError('Floppy returned an incomplete page')
+            # Older servers may ignore the optional sync representation.
+            # Drop unused streaming metadata before retaining each page.
+            if self.params.get('representation') == 'sync':
+                for entry in entries:
+                    entry.pop('watch_providers', None)
+                    item = entry.get('item')
+                    if isinstance(item, dict):
+                        item.pop('watch_providers', None)
             items.extend(entries)
             offset += limit
             if offset >= total:

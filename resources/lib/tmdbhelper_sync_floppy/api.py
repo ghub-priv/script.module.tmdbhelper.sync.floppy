@@ -1,5 +1,7 @@
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 from time import monotonic
+from hashlib import sha256
+from tmdbhelper_sync_floppy.snapshot_cache import compact_snapshots
 from requests import Session, RequestException
 from jurialmunkey.ftools import cached_property
 from tmdbhelper.lib.addon.logger import kodi_log
@@ -16,6 +18,7 @@ class FloppyAPI:
         self.api_token = api_token
         self.profile = profile
         self.snapshots = {}
+        self.compact_account = (server_url, profile, sha256(api_token.encode('utf-8')).digest())
         self.mutation_count = 0
 
     @cached_property
@@ -65,6 +68,7 @@ class FloppyAPI:
             # unreadable body has still changed server state.
             # Keep durable watched state: the next read replays changes from its cursor.
             self.snapshots.clear()
+            compact_snapshots.invalidate(self.compact_account)
             self.mutation_count += 1
             changed = True
         try:
@@ -105,7 +109,10 @@ class FloppyAPI:
 
     def get_snapshot(self, path, params=None):
         key = (path, tuple(sorted((params or {}).items())))
-        return self.get_cached_snapshot(key, lambda: self.get_items(path, params))
+        getter = lambda: self.get_items(path, params)
+        if (params or {}).get('representation') == 'sync':
+            return compact_snapshots.get(self.compact_account, key, getter)
+        return self.get_cached_snapshot(key, getter)
 
     def get_cached_snapshot(self, key, getter):
         try:
@@ -119,8 +126,10 @@ class FloppyAPI:
         self.snapshots[key] = (monotonic(), items)
         return items
 
-    def get_media(self, media_type, status=None):
+    def get_media(self, media_type, status=None, *, compact=False):
         params = {'status': status} if status is not None else {}
+        if compact:
+            params['representation'] = 'sync'
         return self.get_snapshot(f'media/{media_type}', params)
 
     @staticmethod

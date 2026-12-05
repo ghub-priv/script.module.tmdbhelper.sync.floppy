@@ -15,7 +15,7 @@ class FloppySnapshot:
         return 'movie' if self.item_type == 'movie' else 'tv'
 
     def get_media_entries(self, media_type=None, status=None):
-        return self.api.get_media(media_type or self.media_type, status=status)
+        return self.api.get_media(media_type or self.media_type, status=status, compact=True)
 
     def get_media(self, entries):
         return [item for item in map(FloppyMedia, entries) if item.is_supported]
@@ -148,7 +148,7 @@ class FloppyWatchedSnapshot(FloppySnapshot):
 
 class FloppyCollectionSnapshot(FloppySnapshot):
     def get_items(self):
-        entries = self.api.get_snapshot('collection')
+        entries = self.api.get_snapshot('collection', {'representation': 'sync'})
         media = self.get_media(entries)
         records = [
             dict(
