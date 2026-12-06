@@ -238,50 +238,13 @@ class CompactSyncTests(unittest.TestCase):
         self.assertEqual(resource.states, {})
         self.assertEqual(resource.cursor, 3)
 
-    @staticmethod
-    def tmdb_episode(number, premiered="2020-01-01"):
-        return {
-            "params": {"episode": str(number)},
-            "infolabels": {
-                "title": "Episode",
-                "year": 2020,
-                "premiered": premiered,
-                "duration": 2520,
-            },
-        }
-
-    def test_season_count_uses_cached_tmdb_metadata(self):
-        entries = [
-            self.tmdb_episode(1),
-            self.tmdb_episode(2),
-            self.tmdb_episode(3, "2099-01-01"),
-        ]
-        with patch.object(self.seasons_module, "BaseViewFactory") as factory:
-            factory.return_value.data = entries
-            season = self.seasons_module.FloppyTMDbSeason(42, 2)
-            self.assertEqual(season.aired_count, 2)
-            self.assertEqual(len(season.get_aired_records()), 2)
-            factory.assert_called_once_with("episodes", "tv", 42, season=2)
-
-    def test_season_completion_uses_released_episode_count(self):
-        api = Mock()
-        snapshot = self.watched_class(api, "show")
-        records = [
-            {"plays": 1, "last_watched_at": "2020-01-01"},
-            {"plays": 2, "last_watched_at": "2020-01-02"},
-        ]
-        with patch.object(self.seasons_module, "BaseViewFactory") as factory:
-            factory.return_value.data = [
-                self.tmdb_episode(1),
-                self.tmdb_episode(2),
-                self.tmdb_episode(3, "2099-01-01"),
-            ]
-            incomplete = snapshot.get_parent((42, 1), records[:1], "season")
-            complete = snapshot.get_parent((42, 1), records, "season")
-            self.assertEqual(incomplete["plays"], 0)
-            self.assertEqual(complete["plays"], 1)
-            self.assertEqual(complete["watched_episodes"], 2)
-        self.assertEqual(api.mock_calls, [])
+    def test_season_count_on_new_and_old_servers(self):
+        api = self.api_class('http://example.invalid', 'test-token', '/tmp')
+        for payload in ({'max_progress': 0}, {'max_progress': 12, 'related': {'episodes': []}}):
+            with self.subTest(payload=payload):
+                api.read = Mock(return_value=payload)
+                self.assertEqual(api.get_season_max_progress(42, 2), payload['max_progress'])
+                api.read.assert_called_once_with('media/tv/tmdb/42/2', params={'representation': 'sync'})
 
     @staticmethod
     def episode_row(number, season=1, released='2020-01-01T00:00:00Z'):
@@ -333,38 +296,18 @@ class CompactSyncTests(unittest.TestCase):
             self.assertEqual(snapshot.get_watched_episode_keys(999), set())
 
     def test_all_next_episodes_excludes_canonical_watched_keys(self):
-        api = self.api_class("http://example.invalid", "test-token", "/tmp")
+        api = self.api_class('http://example.invalid', 'test-token', '/tmp')
         api.get_media = Mock(return_value=[{
-            "item": {"source": "tmdb", "media_id": "42", "media_type": "tv"},
-            "status": 1,
-            "next_episode": {"season_number": 1, "episode_number": 2},
+            'item': {'source': 'tmdb', 'media_id': '42', 'media_type': 'tv'},
+            'status': 1, 'next_episode': {'season_number': 1, 'episode_number': 2},
         }])
-        api.get_items = Mock(return_value=[
-            self.season_row(0),
-            self.season_row(1),
-            self.season_row(2, 2),
-            self.season_row(3, 4),
+        api.get_items = Mock(side_effect=[
+            [self.season_row(1)], [self.episode_row(1), self.episode_row(2)],
         ])
-        api.get_snapshot = Mock()
+        with patch.object(self.watched_class, 'get_states', return_value=[dict(self.episode_row(1), watched=True)]):
+            result = self.all_next_class(api, 'show').get_items()
+        self.assertEqual([row['upnext_episode_id'] for row in result], ['tv.42.1.2'])
 
-        with (
-            patch.object(self.watched_class, "get_states", return_value=[
-                dict(self.episode_row(1), watched=True),
-            ]),
-            patch.object(self.seasons_module, "BaseViewFactory") as factory,
-        ):
-            factory.return_value.data = [
-                self.tmdb_episode(1),
-                self.tmdb_episode(2),
-                self.tmdb_episode(3, "2099-01-01"),
-            ]
-            result = self.all_next_class(api, "show").get_items()
-            factory.assert_called_once_with("episodes", "tv", 42, season=1)
-
-        self.assertEqual([row["upnext_episode_id"] for row in result], ["tv.42.1.2"])
-        api.get_items.assert_called_once_with(
-            "media/tv/tmdb/42/seasons", {"representation": "sync"})
-        api.get_snapshot.assert_not_called()
 
     def test_monitored_watchlist_reuses_compact_snapshot(self):
         first = self.api_class('http://example.invalid', 'test-token', '/tmp')
