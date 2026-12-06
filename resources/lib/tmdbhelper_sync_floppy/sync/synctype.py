@@ -35,10 +35,13 @@ class SyncWatched(FloppyTVDataType):
     keys = ('plays', 'last_watched_at', 'watched_episodes')
     method = 'watched'
     last_activities_key = 'watched_at'
-    # Show and season completion depends on aired episode counts, which are absent
-    # from the watched feed.
-    expiry_time = AIRING_EXPIRY
     snapshot_class = FloppyWatchedSnapshot
+
+    @property
+    def expiry_time(self):
+        # Show and season completion depends on aired episode counts, which are absent
+        # from the watched feed. Movie state changes only through the feed.
+        return AIRING_EXPIRY if self.item_type == 'show' else DEFAULT_EXPIRY
 
 
 class SyncPlayback(FloppyTVDataType):

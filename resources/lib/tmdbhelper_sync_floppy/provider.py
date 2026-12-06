@@ -49,7 +49,10 @@ class Provider(SyncProvider):
     monitor_lists_class = FloppyMonitorLists
     scrobbler_class = ProviderScrobbler
     activity_keys = ('watched_at', 'paused_at', 'watchlisted_at', 'collected_at', 'dropped_at')
-    activity_item_types = ('movies', 'shows', 'seasons', 'episodes')
+    # TMDbHelper activity item types and the Floppy feed item type behind each.
+    # Show and season state is derived from episodes.
+    activity_item_types = {
+        'movies': 'movie', 'shows': 'episode', 'seasons': 'episode', 'episodes': 'episode'}
     # Activity keys backed by a Floppy change feed. Other keys have no activity
     # source, so they report the current time and refresh when their sync expires.
     feed_activity_keys = {'watched_at': 'watched', 'paused_at': 'progress'}
@@ -74,19 +77,30 @@ class Provider(SyncProvider):
 
     def get_last_activities(self):
         timestamp = get_timestring_zulu_now()
-        activities = dict(
-            dict.fromkeys(self.activity_keys, timestamp), **self.get_feed_activities())
-        return {item_type: dict(activities) for item_type in self.activity_item_types}
+        feeds = self.get_feed_activities()
+        return {
+            activity_type: dict(dict.fromkeys(self.activity_keys, timestamp), **feeds[item_type])
+            for activity_type, item_type in self.activity_item_types.items()}
+
+    @property
+    def feed_item_types(self):
+        return set(self.activity_item_types.values())
 
     def get_feed_activities(self):
+        """Feed change times for each Floppy item type, empty when unavailable."""
         if not self.is_authorized():
-            return {}
+            return dict.fromkeys(self.feed_item_types, {})
         try:
             state = FloppySyncState(self.api)
             return {
-                key: state.get_last_changed(resource)
-                for key, resource in self.feed_activity_keys.items()}
+                item_type: self.get_feed_item_activities(state, item_type)
+                for item_type in self.feed_item_types}
         except SYNC_ERRORS as exc:
             # Report the current time so sync retries rather than treating stale data as current.
             kodi_log(f'Floppy last activities: {describe_error(exc)}', 1)
-            return {}
+            return dict.fromkeys(self.feed_item_types, {})
+
+    def get_feed_item_activities(self, state, item_type):
+        return {
+            key: state.get_last_changed(resource, item_type)
+            for key, resource in self.feed_activity_keys.items()}

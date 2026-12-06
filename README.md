@@ -108,10 +108,15 @@ it is installed. Kodi may show its normal third-party-provider confirmation.
   and episode coordinates.
 
 Watched and playback progress refresh only when their Floppy change feeds
-report a change. Watched, next, aired and up-next episodes also refresh every
-three hours because newly aired episodes, which change show and season
-completion, are absent from the watched feed. Watched rebuilds use the stored
-checkpoint rather than downloading the watched history again. Watchlist,
+report a change. Movie and episode changes are tracked separately, so watching
+an episode does not refresh movie sync and the reverse. TV watched, next, aired
+and up-next episodes also refresh every three hours because newly aired
+episodes, which change show and season completion, are absent from the watched
+feed. Watched rebuilds use the stored checkpoint rather than downloading the
+watched history again. Season released-episode counts and the remaining
+episodes for up-next come from TMDbHelper's locally cached TMDb season data
+rather than a Floppy request per season; up-next still reads each show's Floppy
+seasons once to skip paused or dropped seasons. Watchlist,
 collection and dropped snapshots have no change feed and refresh every ten
 minutes during normal sync. Successful writes
 invalidate the relevant selected sync dependencies and clear the API client's
@@ -133,7 +138,7 @@ Records and their checkpoint are saved together only after all pages succeed;
 failed refreshes preserve the previous checkpoint, and a failed activity check
 reports the current time so sync retries. Storage is scoped to the server URL
 and API token, so changing either starts an independent baseline. Upgrading
-from the watched-only checkpoint downloads one new baseline.
+from an older checkpoint schema downloads one new baseline.
 Floppy's progress sync rows carry no time, so resume times come from
 `playback/progress`. A baseline reads every unfinished entry; later changes read
 only entries updated since the newest server time already seen. A changed row
@@ -157,6 +162,7 @@ monitor integration live in `resources/lib/tmdbhelper_sync_floppy`.
   complete reads, media identities and released-episode enumeration.
 - `sync/`: API-to-sync-record snapshots, sync types and sync database getters.
 - `sync/store.py`: provider-owned durable watched/progress snapshots and checkpoints.
+- `sync/seasons.py`: released episodes per season from TMDbHelper's cached TMDb data.
 - `account/`: Floppy write operations and exact consumption/copy targeting.
 - `actions/`: TMDbHelper action interfaces, dialogs and invalidation.
 - `directories/`: containers, properties, output mappers and lazy routes.
