@@ -72,8 +72,12 @@ it is installed. Kodi may show its normal third-party-provider confirmation.
 - Watchlist membership means a Floppy tracking entry with **Planning** status.
   Removing watchlist membership removes only the exposed Planning consumption;
   it does not untrack a title and delete its history.
-- Adding watched records a dated movie/episode play. Marking unwatched sets
-  canonical watched state to false without deleting consumption history.
+- Adding watched records a dated movie/episode play. Marking unwatched sends
+  Floppy's scrobble `unwatch`, which retracts a recorded watch and clears its
+  resume point without deleting other history. Floppy is conservative: for an
+  episode it retracts only the latest play, and for a movie with several
+  viewings it retracts nothing, so a title played more than once can remain
+  watched.
   Parent-show and season actions operate on their released episodes; marking a
   show or season watched skips episodes that are already watched. Specials
   are included when an individual special or season zero is addressed explicitly;
