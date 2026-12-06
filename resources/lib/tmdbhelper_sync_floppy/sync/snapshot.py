@@ -220,7 +220,7 @@ class FloppyNextEpisodesSnapshot(FloppySnapshot):
     @staticmethod
     def get_record(item):
         entry = item.entry
-        next_episode = entry['next_episode'] if entry['status'] not in (2, 4) else None
+        next_episode = entry['next_episode'] if entry['status'] not in (0, 2, 4) else None
         next_id = None
         if next_episode:
             next_id = f'tv.{item.tmdb_id}.{next_episode["season_number"]}.{next_episode["episode_number"]}'
