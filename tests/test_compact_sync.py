@@ -238,13 +238,53 @@ class CompactSyncTests(unittest.TestCase):
         self.assertEqual(resource.states, {})
         self.assertEqual(resource.cursor, 3)
 
-    def test_season_count_on_new_and_old_servers(self):
-        api = self.api_class('http://example.invalid', 'test-token', '/tmp')
-        for payload in ({'max_progress': 0}, {'max_progress': 12, 'related': {'episodes': []}}):
-            with self.subTest(payload=payload):
-                api.read = Mock(return_value=payload)
-                self.assertEqual(api.get_season_max_progress(42, 2), payload['max_progress'])
-                api.read.assert_called_once_with('media/tv/tmdb/42/2', params={'representation': 'sync'})
+    def test_season_count_uses_released_compact_episodes(self):
+        api = self.api_class("http://example.invalid", "test-token", "/tmp")
+        api.get_items = Mock(return_value=[
+            self.episode_row(1),
+            self.episode_row(2),
+            self.episode_row(2),
+            self.episode_row(3, released=None),
+            self.episode_row(4, released="2099-01-01T00:00:00Z"),
+        ])
+        api.get_snapshot = Mock()
+        episodes = self.episodes_class(api, 42, compact=True)
+
+        self.assertEqual(episodes.get_released_episode_count(1), 2)
+        api.get_items.assert_called_once_with(
+            "media/tv/tmdb/42/1/episodes", {"representation": "sync"})
+        api.get_snapshot.assert_not_called()
+
+        api.get_items.return_value = [
+            self.episode_row(1, released=None),
+            self.episode_row(2, released="2099-01-01T00:00:00Z"),
+        ]
+        self.assertEqual(episodes.get_released_episode_count(1), 0)
+
+    def test_season_completion_uses_released_count(self):
+        api = self.api_class("http://example.invalid", "test-token", "/tmp")
+        api.get_items = Mock(return_value=[
+            self.episode_row(1),
+            self.episode_row(2),
+            self.episode_row(3, released="2099-01-01T00:00:00Z"),
+        ])
+        snapshot = self.watched_class(api, "show")
+        records = [
+            {"plays": 1, "last_watched_at": "2020-01-01"},
+            {"plays": 2, "last_watched_at": "2020-01-02"},
+        ]
+
+        incomplete = snapshot.get_parent((42, 1), records[:1], "season")
+        complete = snapshot.get_parent((42, 1), records, "season")
+
+        self.assertEqual(incomplete["plays"], 0)
+        self.assertEqual(complete["plays"], 1)
+        self.assertEqual(complete["watched_episodes"], 2)
+        self.assertEqual(api.get_items.call_count, 2)
+
+        api.get_items.reset_mock()
+        snapshot.get_parent((42, 1), records, "season", complete=True)
+        api.get_items.assert_not_called()
 
     @staticmethod
     def episode_row(number, season=1, released='2020-01-01T00:00:00Z'):

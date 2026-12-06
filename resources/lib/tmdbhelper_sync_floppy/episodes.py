@@ -32,15 +32,29 @@ class FloppyEpisodes:
             and (not self.skip_hidden or item['status'] not in (2, 4))
         ]
 
+    def get_episode_entries(self, season_number):
+        path = self.api.media_path("tv", self.tmdb_id, season_number)
+        return self.get_entries(f"{path}/episodes")
+
     def get_season_episodes(self, season):
-        path = self.api.media_path('tv', self.tmdb_id, season['item']['season_number'])
-        return self.get_entries(f'{path}/episodes')
+        return self.get_episode_entries(season["item"]["season_number"])
+
+    def get_released_episode_count(self, season_number):
+        return len({
+            record["episode_number"]
+            for record in self.iter_released_records(
+                self.get_episode_entries(season_number))
+        })
 
     def get_records(self):
         return list(self.iter_records())
 
     def iter_records(self):
         entries = chain.from_iterable(self.get_season_episodes(season) for season in self.seasons)
+        yield from self.iter_released_records(entries)
+
+    @staticmethod
+    def iter_released_records(entries):
         media = (FloppyMedia(entry) for entry in entries)
         now = get_timestring_zulu_now()
         yield from (
