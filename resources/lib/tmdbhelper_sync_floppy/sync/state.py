@@ -2,6 +2,7 @@ from xbmc import Monitor
 from jurialmunkey.ftools import cached_property
 from tmdbhelper.lib.addon.tmdate import get_timestring_zulu_now
 from tmdbhelper_sync_floppy.dates import utc_timestamp
+from tmdbhelper_sync_floppy.media import FloppyMedia
 from tmdbhelper_sync_floppy.response import FloppyError
 
 
@@ -10,6 +11,9 @@ class FloppyResourceState:
 
     resource = None
     limit = 200
+    # Item types whose rows the feeds carry. Each keeps its own change time so that
+    # an episode change does not refresh movie syncs, and the reverse.
+    item_types = ('movie', 'episode')
 
     def __init__(self, api, checkpoint):
         self.api = api
@@ -27,13 +31,18 @@ class FloppyResourceState:
     def cursor(self, value):
         self.checkpoint['cursors'][self.resource] = value
 
-    def mark_changed(self):
-        self.checkpoint['changed_at'][self.resource] = get_timestring_zulu_now()
+    @property
+    def changed_at(self):
+        return self.checkpoint['changed_at'][self.resource]
+
+    def mark_changed(self, item_types):
+        self.changed_at.update(dict.fromkeys(item_types, get_timestring_zulu_now()))
 
     def initialize(self):
         self.checkpoint['items'][self.resource] = {}
+        self.checkpoint['changed_at'][self.resource] = {}
         self.get_baseline()
-        self.mark_changed()
+        self.mark_changed(self.item_types)
 
     def get_baseline(self):
         after = None
@@ -69,9 +78,7 @@ class FloppyResourceState:
             if page['generation'] != self.checkpoint['generation']:
                 raise FloppyError(
                     f'Floppy {self.resource} generation changed', code='sync_reset_required')
-            if page['results']:
-                self.apply_rows(page['results'])
-                self.mark_changed()
+            self.mark_changed(self.apply_rows(page['results']))
             cursor = page['next_cursor']
             if cursor < self.cursor or (page['has_more'] and cursor == self.cursor):
                 raise FloppyError(f'Floppy repeated a {self.resource} change cursor')
@@ -82,17 +89,20 @@ class FloppyResourceState:
         raise FloppyError('Floppy request cancelled', 499)
 
     def apply_rows(self, rows):
-        for row in rows:
-            self.apply_row(row)
+        """Apply rows and return the item types whose stored state they changed."""
+        changed = [self.apply_row(row) for row in rows]
+        return {FloppyMedia(row).item_type for row in changed if row is not None} - {None}
 
     def apply_row(self, row):
+        """Apply one row and return the stored row it changed, if any."""
         if row['item_id'] is None:
             raise FloppyError(f'Floppy {self.resource} row omitted its item identity')
         key = str(row['item_id'])
         if row.get('kind') == 'delete':
-            self.states.pop(key, None)
-            return
+            # A delete row need not repeat its media type, so report the removed row.
+            return self.states.pop(key, None)
         self.states[key] = self.get_row(row, self.states.get(key))
+        return row
 
     def get_row(self, row, previous):
         return row
@@ -168,6 +178,8 @@ class FloppyProgressResourceState(FloppyResourceState):
 class FloppySyncState:
     """Maintain canonical watched and progress snapshots from one bootstrap context."""
 
+    # Checkpoints from an older schema are replaced by a new bootstrap.
+    schema = 2
     resource_classes = (FloppyWatchedResourceState, FloppyProgressResourceState)
     reset_codes = (
         'sync_reset_required',
@@ -187,8 +199,8 @@ class FloppySyncState:
     def get_items(self, resource):
         return list(self.get_cached_checkpoint()['items'][resource].values())
 
-    def get_last_changed(self, resource):
-        return self.get_cached_checkpoint()['changed_at'][resource]
+    def get_last_changed(self, resource, item_type):
+        return self.get_cached_checkpoint()['changed_at'][resource][item_type]
 
     def get_resources(self, checkpoint):
         return [resource_class(self.api, checkpoint) for resource_class in self.resource_classes]
@@ -203,8 +215,11 @@ class FloppySyncState:
                 store.save(checkpoint)
         return checkpoint
 
+    def is_current_schema(self, checkpoint):
+        return checkpoint is not None and checkpoint.get('schema') == self.schema
+
     def get_current_checkpoint(self, checkpoint):
-        if checkpoint is None:
+        if not self.is_current_schema(checkpoint):
             return self.get_initial_checkpoint(), True
         try:
             # Evaluate every resource so that each cursor advances.
@@ -221,6 +236,7 @@ class FloppySyncState:
             raise FloppyError('Floppy sync requires contract 2')
         resources = [resource_class.resource for resource_class in self.resource_classes]
         checkpoint = {
+            'schema': self.schema,
             'context': bootstrap['context'],
             'generation': bootstrap['generation'],
             'cursors': {resource: bootstrap['cursors'][resource] for resource in resources},

@@ -2,6 +2,7 @@ from collections import defaultdict
 from jurialmunkey.ftools import cached_property
 from tmdbhelper_sync_floppy.dates import utc_timestamp
 from tmdbhelper_sync_floppy.media import FloppyMedia
+from tmdbhelper_sync_floppy.sync.seasons import FloppyTMDbEpisodes, FloppyTMDbSeason
 from tmdbhelper_sync_floppy.sync.state import FloppySyncState
 
 
@@ -136,8 +137,7 @@ class FloppyWatchedSnapshot(FloppySnapshot):
         elif complete:
             aired = len(records)
         else:
-            # Preserve the provider's season-detail count (not necessarily aired).
-            aired = self.api.get_season_max_progress(key[0], key[1])
+            aired = FloppyTMDbSeason(key[0], key[1]).aired_count
         return dict(
             records[0], item_type=item_type, season_number=key[1], episode_number=None,
             plays=min(item['plays'] for item in records) if aired and len(records) >= aired else 0,
@@ -237,7 +237,6 @@ class FloppyAllNextEpisodesSnapshot(FloppyNextEpisodesSnapshot):
     def get_items(self):
         if self.item_type == 'movie':
             return []
-        from tmdbhelper_sync_floppy.episodes import FloppyEpisodes
         # Only episode identities are needed, not the full watched snapshot with
         # its metadata and per-season requests.
         watched_ids = FloppyWatchedSnapshot(self.api, 'show').get_watched_episode_keys()
@@ -249,8 +248,8 @@ class FloppyAllNextEpisodesSnapshot(FloppyNextEpisodesSnapshot):
             dict(record, upnext_episode_id=(
                 f'tv.{record["tmdb_id"]}.{record["season_number"]}.{record["episode_number"]}'))
             for show in shows
-            for record in FloppyEpisodes(
+            for record in FloppyTMDbEpisodes(
                 self.api, show.tmdb_id, skip_hidden=True, compact=True,
-            ).iter_records()
+            ).get_records()
             if (record['tmdb_id'], record['season_number'], record['episode_number']) not in watched_ids
         ]

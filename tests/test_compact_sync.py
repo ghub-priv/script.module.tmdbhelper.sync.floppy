@@ -23,7 +23,13 @@ class CompactSyncTests(unittest.TestCase):
             'tmdbhelper.lib.addon.logger': {'kodi_log': Mock()},
             'tmdbhelper.lib.items.directories.mapper_basic': {'ItemMapper': object},
             'tmdbhelper.lib.sync.providers.monitor_lists': {'MonitorListsSupplier': object},
-            'tmdbhelper.lib.addon.tmdate': {'get_timestring_zulu_now': lambda: '2026-01-01T00:00:00Z'},
+            "tmdbhelper.lib.addon.tmdate": {
+                "get_timestring_zulu_now": lambda: "2026-01-01T00:00:00Z",
+                "is_unaired_timestamp": lambda value: not value or value > "2026-01-01",
+            },
+            "tmdbhelper.lib.items.database.baseview_factories.factory": {
+                "BaseViewFactory": Mock(),
+            },
             'tmdbhelper_sync_floppy.sync.store': {'FloppySyncStore': Mock},
             'tmdbhelper_sync_floppy.dates': {'utc_timestamp': lambda value: value},
         }.items():
@@ -53,6 +59,8 @@ class CompactSyncTests(unittest.TestCase):
         cls.episodes_class = importlib.import_module('tmdbhelper_sync_floppy.episodes').FloppyEpisodes
         cls.media_class = snapshot.FloppyMedia
         cls.state_class = snapshot.FloppySyncState
+        cls.seasons_module = importlib.import_module("tmdbhelper_sync_floppy.sync.seasons")
+        cls.state_module = importlib.import_module("tmdbhelper_sync_floppy.sync.state")
         cls.monitor_class = importlib.import_module('tmdbhelper_sync_floppy.monitor_lists').FloppyMonitorLists
         cls.error_class = importlib.import_module('tmdbhelper_sync_floppy.response').FloppyError
 
@@ -161,26 +169,119 @@ class CompactSyncTests(unittest.TestCase):
         self.assertEqual(other.get_sync_checkpoint(lambda: {}), {'other': True})
 
     def test_state_reuses_checkpoint_for_items_and_activity(self):
-        first = self.api_class('http://example.invalid', 'test-token', '/tmp')
-        second = self.api_class('http://example.invalid', 'test-token', '/tmp')
+        first = self.api_class("http://example.invalid", "test-token", "/tmp")
+        second = self.api_class("http://example.invalid", "test-token", "/tmp")
         row = self.episode_row(1)
         checkpoint = {
-            'items': {'watched': {'1': row}, 'progress': {}},
-            'changed_at': {'watched': '2020-01-01', 'progress': '2020-01-02'},
+            "schema": 2,
+            "items": {"watched": {"1": row}, "progress": {}},
+            "changed_at": {
+                "watched": {"movie": "2020-01-01", "episode": "2020-01-02"},
+                "progress": {"movie": "2020-01-03", "episode": "2020-01-04"},
+            },
         }
-        with patch.object(self.state_class, 'get_checkpoint', return_value=checkpoint) as load:
-            self.assertEqual(self.state_class(first).get_items('watched'), [row])
-            self.assertEqual(self.state_class(second).get_last_changed('watched'), '2020-01-01')
-            self.assertEqual(self.state_class(second).get_items('progress'), [])
+        with patch.object(self.state_class, "get_checkpoint", return_value=checkpoint) as load:
+            self.assertEqual(self.state_class(first).get_items("watched"), [row])
+            self.assertEqual(self.state_class(second).get_last_changed("watched", "movie"), "2020-01-01")
+            self.assertEqual(self.state_class(second).get_last_changed("watched", "episode"), "2020-01-02")
+            self.assertEqual(self.state_class(second).get_items("progress"), [])
             load.assert_called_once_with()
 
-    def test_season_count_on_new_and_old_servers(self):
-        api = self.api_class('http://example.invalid', 'test-token', '/tmp')
-        for payload in ({'max_progress': 0}, {'max_progress': 12, 'related': {'episodes': []}}):
-            with self.subTest(payload=payload):
-                api.read = Mock(return_value=payload)
-                self.assertEqual(api.get_season_max_progress(42, 2), payload['max_progress'])
-                api.read.assert_called_once_with('media/tv/tmdb/42/2', params={'representation': 'sync'})
+    def test_old_checkpoint_schema_is_rebuilt(self):
+        state = self.state_class(Mock())
+        current = {"schema": 2}
+        with patch.object(state, "get_initial_checkpoint", return_value=current) as bootstrap:
+            for previous in (None, {}, {"schema": 1}):
+                self.assertEqual(state.get_current_checkpoint(previous), (current, True))
+            self.assertEqual(bootstrap.call_count, 3)
+
+    def test_episode_changes_and_deletes_preserve_movie_activity(self):
+        api = Mock()
+        checkpoint = {
+            "items": {"watched": {}},
+            "changed_at": {
+                "watched": {"movie": "2020-01-01", "episode": "2020-01-02"},
+            },
+            "cursors": {"watched": 1},
+            "feeds": {"watched": "/changes"},
+            "context": "test-context",
+            "generation": "test-generation",
+        }
+        resource = self.state_module.FloppyWatchedResourceState(api, checkpoint)
+        row = dict(self.episode_row(1), item_id=1, watched=True)
+
+        def page(rows, cursor):
+            return {
+                "complete": True,
+                "generation": "test-generation",
+                "results": rows,
+                "next_cursor": cursor,
+                "has_more": False,
+            }
+
+        api.read_url.side_effect = [
+            page([row], 2),
+            page([{"item_id": 1, "kind": "delete"}], 3),
+        ]
+
+        self.assertTrue(resource.replay_changes())
+        self.assertEqual(resource.changed_at["movie"], "2020-01-01")
+        self.assertEqual(resource.changed_at["episode"], "2026-01-01T00:00:00Z")
+        self.assertEqual(resource.states["1"], row)
+        self.assertEqual(resource.cursor, 2)
+
+        resource.changed_at["episode"] = "2020-01-02"
+
+        self.assertTrue(resource.replay_changes())
+        self.assertEqual(resource.changed_at["movie"], "2020-01-01")
+        self.assertEqual(resource.changed_at["episode"], "2026-01-01T00:00:00Z")
+        self.assertEqual(resource.states, {})
+        self.assertEqual(resource.cursor, 3)
+
+    @staticmethod
+    def tmdb_episode(number, premiered="2020-01-01"):
+        return {
+            "params": {"episode": str(number)},
+            "infolabels": {
+                "title": "Episode",
+                "year": 2020,
+                "premiered": premiered,
+                "duration": 2520,
+            },
+        }
+
+    def test_season_count_uses_cached_tmdb_metadata(self):
+        entries = [
+            self.tmdb_episode(1),
+            self.tmdb_episode(2),
+            self.tmdb_episode(3, "2099-01-01"),
+        ]
+        with patch.object(self.seasons_module, "BaseViewFactory") as factory:
+            factory.return_value.data = entries
+            season = self.seasons_module.FloppyTMDbSeason(42, 2)
+            self.assertEqual(season.aired_count, 2)
+            self.assertEqual(len(season.get_aired_records()), 2)
+            factory.assert_called_once_with("episodes", "tv", 42, season=2)
+
+    def test_season_completion_uses_released_episode_count(self):
+        api = Mock()
+        snapshot = self.watched_class(api, "show")
+        records = [
+            {"plays": 1, "last_watched_at": "2020-01-01"},
+            {"plays": 2, "last_watched_at": "2020-01-02"},
+        ]
+        with patch.object(self.seasons_module, "BaseViewFactory") as factory:
+            factory.return_value.data = [
+                self.tmdb_episode(1),
+                self.tmdb_episode(2),
+                self.tmdb_episode(3, "2099-01-01"),
+            ]
+            incomplete = snapshot.get_parent((42, 1), records[:1], "season")
+            complete = snapshot.get_parent((42, 1), records, "season")
+            self.assertEqual(incomplete["plays"], 0)
+            self.assertEqual(complete["plays"], 1)
+            self.assertEqual(complete["watched_episodes"], 2)
+        self.assertEqual(api.mock_calls, [])
 
     @staticmethod
     def episode_row(number, season=1, released='2020-01-01T00:00:00Z'):
@@ -232,18 +333,38 @@ class CompactSyncTests(unittest.TestCase):
             self.assertEqual(snapshot.get_watched_episode_keys(999), set())
 
     def test_all_next_episodes_excludes_canonical_watched_keys(self):
-        api = self.api_class('http://example.invalid', 'test-token', '/tmp')
+        api = self.api_class("http://example.invalid", "test-token", "/tmp")
         api.get_media = Mock(return_value=[{
-            'item': {'source': 'tmdb', 'media_id': '42', 'media_type': 'tv'},
-            'status': 1, 'next_episode': {'season_number': 1, 'episode_number': 2},
+            "item": {"source": "tmdb", "media_id": "42", "media_type": "tv"},
+            "status": 1,
+            "next_episode": {"season_number": 1, "episode_number": 2},
         }])
-        api.get_items = Mock(side_effect=[
-            [self.season_row(1)], [self.episode_row(1), self.episode_row(2)],
+        api.get_items = Mock(return_value=[
+            self.season_row(0),
+            self.season_row(1),
+            self.season_row(2, 2),
+            self.season_row(3, 4),
         ])
-        with patch.object(self.watched_class, 'get_states', return_value=[dict(self.episode_row(1), watched=True)]):
-            result = self.all_next_class(api, 'show').get_items()
-        self.assertEqual([row['upnext_episode_id'] for row in result], ['tv.42.1.2'])
+        api.get_snapshot = Mock()
 
+        with (
+            patch.object(self.watched_class, "get_states", return_value=[
+                dict(self.episode_row(1), watched=True),
+            ]),
+            patch.object(self.seasons_module, "BaseViewFactory") as factory,
+        ):
+            factory.return_value.data = [
+                self.tmdb_episode(1),
+                self.tmdb_episode(2),
+                self.tmdb_episode(3, "2099-01-01"),
+            ]
+            result = self.all_next_class(api, "show").get_items()
+            factory.assert_called_once_with("episodes", "tv", 42, season=1)
+
+        self.assertEqual([row["upnext_episode_id"] for row in result], ["tv.42.1.2"])
+        api.get_items.assert_called_once_with(
+            "media/tv/tmdb/42/seasons", {"representation": "sync"})
+        api.get_snapshot.assert_not_called()
 
     def test_monitored_watchlist_reuses_compact_snapshot(self):
         first = self.api_class('http://example.invalid', 'test-token', '/tmp')

@@ -24,12 +24,27 @@ class FloppyWatchedRequest(FloppyItemRequest):
 
     def send(self, remove, season, episode):
         if remove:
-            media_type = 'movie' if self.tmdb_type == 'movie' else 'episode'
-            path = self.api.media_path(media_type, self.tmdb_id)
-            params = {'season_number': season, 'episode_number': episode}
-            return self.api.request(
-                f'{path}/watched-state', method='PUT',
-                data={'watched': False, 'client_event_id': str(uuid4())}, params=params)
+            return self.send_unwatch(season, episode)
+        return self.send_watch(season, episode)
+
+    def get_unwatch_payload(self, season, episode):
+        payload = {
+            'action': 'unwatch',
+            'media_type': 'movie' if self.tmdb_type == 'movie' else 'episode',
+            'ids': {'tmdb': str(self.tmdb_id)},
+            'client_event_id': f'tmdbhelper:{uuid4()}',
+        }
+        if self.tmdb_type != 'movie':
+            payload.update(season_number=season, episode_number=episode)
+        return payload
+
+    def send_unwatch(self, season, episode):
+        # Floppy's watched-state endpoint cannot address episodes and only
+        # changes its sync ledger. Scrobble "unwatch" retracts the recorded play.
+        return self.api.request(
+            'scrobble', method='POST', data=self.get_unwatch_payload(season, episode))
+
+    def send_watch(self, season, episode):
         path = self.api.media_path(self.tmdb_type, self.tmdb_id)
         if episode is not None:
             path = f'{path}/{season}/episodes/{episode}'
